@@ -40,16 +40,30 @@ class CapacityObserverTests(unittest.TestCase):
 
     def test_docker_status_aggregates_without_disclosing_names(self):
         result = observer.docker_status_counts(
-            "Up 20 seconds (healthy)\nUp 3 hours (unhealthy)\n"
-            "Up 1 minute (health: starting)\nUp 4 days\n"
+            "running|healthy\n"
+            "running|unhealthy\n"
+            "running|starting\n"
+            "running|\n"
         )
         self.assertEqual(result, {
-            "status": "OBSERVED", "running_containers": 4,
-            "unhealthy": 1, "health_starting": 1, "health_unreported": 1,
+            "status": "OBSERVED",
+            "total_containers": 4,
+            "running_containers": 4,
+            "nonrunning_containers": 0,
+            "exited_containers": 0,
+            "created_containers": 0,
+            "paused_containers": 0,
+            "restarting_containers": 0,
+            "removing_containers": 0,
+            "dead_containers": 0,
+            "healthy": 1,
+            "unhealthy": 1,
+            "health_starting": 1,
+            "health_unreported": 1,
         })
 
     def test_docker_query_is_local_bounded_and_read_only(self):
-        result = SimpleNamespace(returncode=0, stdout="Up 1 hour (healthy)\n",
+        result = SimpleNamespace(returncode=0, stdout="running|healthy\n",
                                  stderr="PRIVATE_TOKEN=synthetic-do-not-print")
         with mock.patch.object(observer.Path, "stat",
                                return_value=SimpleNamespace(st_mode=stat.S_IFSOCK)), \
@@ -62,7 +76,7 @@ class CapacityObserverTests(unittest.TestCase):
             args, kwargs = run.call_args
             self.assertEqual(args[0], [
                 "/usr/bin/docker", "--host", "unix:///var/run/docker.sock",
-                "ps", "--format", "{{.Status}}",
+                "ps", "--all", "--format", "{{.State}}|{{.HealthStatus}}",
             ])
             self.assertEqual(kwargs["timeout"], 6)
             self.assertEqual(kwargs["env"]["DOCKER_CONFIG"], "/nonexistent")

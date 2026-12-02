@@ -30,11 +30,14 @@ def parse_meminfo(content: str) -> dict[str, int | None]:
         if len(parts) != 2 or parts[1] != "kB" or not parts[0].isdigit():
             continue
         fields[key] = int(parts[0]) * 1024
+    def mib(key):
+        return fields[key] // MIB if key in fields else None
+
     return {
-        "total_mib": fields.get("MemTotal", 0) // MIB or None,
-        "available_mib": fields.get("MemAvailable", 0) // MIB or None,
-        "swap_total_mib": fields.get("SwapTotal", 0) // MIB,
-        "swap_free_mib": fields.get("SwapFree", 0) // MIB,
+        "total_mib": mib("MemTotal"),
+        "available_mib": mib("MemAvailable"),
+        "swap_total_mib": mib("SwapTotal"),
+        "swap_free_mib": mib("SwapFree"),
     }
 
 
@@ -44,6 +47,22 @@ def read_memory() -> dict:
         result = parse_meminfo(content)
         if result["total_mib"] is None or result["available_mib"] is None:
             return {"status": "UNKNOWN", "reason": "required memory counters unavailable"}
+        if (result["total_mib"] <= 0
+                or result["available_mib"] > result["total_mib"]):
+            return {"status": "UNKNOWN",
+                    "reason": "inconsistent memory counters"}
+
+        swap_total = result["swap_total_mib"]
+        swap_free = result["swap_free_mib"]
+
+        if swap_total is None or swap_free is None:
+            return {"status": "PARTIAL", **result,
+                    "reason": "swap counters unavailable"}
+
+        if swap_free > swap_total:
+            return {"status": "UNKNOWN",
+                    "reason": "inconsistent swap counters"}
+
         return {"status": "OBSERVED", **result}
     except (OSError, UnicodeError, ValueError):
         return {"status": "UNKNOWN", "reason": "cannot read Linux memory counters"}
@@ -59,16 +78,52 @@ def read_disk(path: str) -> dict:
 
 
 def docker_status_counts(stdout: str) -> dict:
-    lines = [x.strip().lower() for x in stdout.splitlines() if x.strip()]
-    # 'docker ps' includes RUNNING containers only; stopped containers are not counted.
+    states = dict.fromkeys((
+        "created", "running", "paused", "restarting",
+        "exited", "removing", "dead",
+    ), 0)
+    health = dict.fromkeys((
+        "healthy", "unhealthy", "starting", "",
+    ), 0)
+
+    for line in stdout.splitlines():
+        if not line.strip():
+            continue
+
+        parts = line.split("|")
+        if len(parts) != 2:
+            return {"status": "UNKNOWN",
+                    "reason": "unexpected Docker output"}
+
+        state, check = (part.strip().lower() for part in parts)
+
+        # Docker may explicitly report no healthcheck.
+        if check == "none":
+            check = ""
+
+        if state not in states or check not in health:
+            return {"status": "UNKNOWN",
+                    "reason": "unexpected Docker state"}
+
+        states[state] += 1
+        if state == "running":
+            health[check] += 1
+
     return {
         "status": "OBSERVED",
-        "running_containers": len(lines),
-        "unhealthy": sum("(unhealthy)" in x for x in lines),
-        "health_starting": sum("(health: starting)" in x for x in lines),
-        "health_unreported": sum(not any(tag in x for tag in
-                                     ("(healthy)", "(unhealthy)", "(health: starting)"))
-                                 for x in lines),
+        "total_containers": sum(states.values()),
+        "running_containers": states["running"],
+        "nonrunning_containers": sum(states.values()) - states["running"],
+        "exited_containers": states["exited"],
+        "created_containers": states["created"],
+        "paused_containers": states["paused"],
+        "restarting_containers": states["restarting"],
+        "removing_containers": states["removing"],
+        "dead_containers": states["dead"],
+        "healthy": health["healthy"],
+        "unhealthy": health["unhealthy"],
+        "health_starting": health["starting"],
+        "health_unreported": health[""],
     }
 
 
@@ -84,7 +139,7 @@ def observe_local_docker(socket: Path = DOCKER_SOCKET) -> dict:
     # Bypass DOCKER_HOST/context: query only the local Unix socket.
     command = [
         executable, "--host", "unix:///var/run/docker.sock",
-        "ps", "--format", "{{.Status}}",
+        "ps", "--all", "--format", "{{.State}}|{{.HealthStatus}}",
     ]
     try:
         completed = subprocess.run(
@@ -111,7 +166,7 @@ def collect(path: str) -> dict:
     logical_cpu = os.cpu_count()
     partial = any(x["status"] != "OBSERVED" for x in (memory, disk, docker))
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "sample_time_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "mode": "READ_ONLY_OBSERVATION",
         "snapshot_status": "PARTIAL" if partial else "OBSERVED",
