@@ -19,13 +19,13 @@ Its JSON output includes:
 - CPU count and one-minute load average (not a CPU utilization percentage).
 - Current available/total memory and swap in MiB, from /proc/meminfo.
 - Disk capacity in MiB for the requested filesystem.
-- Counts of *running* containers and aggregate Docker health states, if the
+- Counts of all container states and health states of running containers, if the
   **local** Docker Unix socket is accessible.
 
 It does not print names, images, ports, environment variables, credentials,
 Docker labels, mounts, individual process arguments, or full Docker errors.
 It explicitly targets the local Unix socket and only runs `docker ps` with a
-status-only template and a six-second timeout. It does not use Docker Compose,
+state/health-only template and a six-second timeout. It does not use Docker Compose,
 call an API, download files, modify Git, or invoke a privileged operation.
 If Docker is inaccessible, its status is UNKNOWN rather than PASS.
 
@@ -36,7 +36,7 @@ backup state, and runtime isolation probes before authorizing any agent.
 
 ## Offline regression checks
 
-    python3 -m unittest discover -s qualification -p 'test_vps_capacity_observer.py' -v
+    python3 -m unittest discover -s qualification -p 'test_vps_capacity_observer*.py' -v
 
 On GitHub Actions this test runs only against synthetic fixtures; its optional
 host smoke check observes a **GitHub-hosted runner**, not the user's VPS.
@@ -49,3 +49,13 @@ token. A capacity snapshot by itself must not trigger a deployment.
 
 Related: docs/AGENT_EXECUTION_AUDIT_POLICY.md, docs/STOP_CONDITIONS.md,
 docs/CONTROLLER_EXECUTOR_MODEL.md.
+
+## Schema version 2
+
+Zero available memory is a valid observation. Missing swap
+counters are null and mark the memory observation PARTIAL.
+Container state counts include non-running containers.
+Health totals apply only to running containers.
+This remains observation-only, not runtime qualification.
+
+Docker health values `none` and empty strings are counted as health_unreported, never healthy. Unrecognized states remain UNKNOWN.

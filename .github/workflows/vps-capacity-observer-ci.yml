@@ -6,6 +6,7 @@ on:
       - '.github/workflows/vps-capacity-observer-ci.yml'
       - 'scripts/observe-vps-capacity.py'
       - 'qualification/test_vps_capacity_observer.py'
+      - 'qualification/test_vps_capacity_observer_r2.py'
       - 'docs/READ_ONLY_VPS_CAPACITY_CHECK.md'
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - '.github/workflows/vps-capacity-observer-ci.yml'
       - 'scripts/observe-vps-capacity.py'
       - 'qualification/test_vps_capacity_observer.py'
+      - 'qualification/test_vps_capacity_observer_r2.py'
       - 'docs/READ_ONLY_VPS_CAPACITY_CHECK.md'
 
 permissions:
@@ -32,7 +34,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run offline read-only observer qualification
-        run: python3 -m unittest discover -s qualification -p 'test_vps_capacity_observer.py' -v
+        run: python3 -m unittest discover -s qualification -p 'test_vps_capacity_observer*.py' -v
       - name: Smoke test observer on GitHub runner (not VPS)
         run: python3 scripts/observe-vps-capacity.py --path .
       - name: Check tested source identity
