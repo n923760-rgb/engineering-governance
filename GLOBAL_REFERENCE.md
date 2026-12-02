@@ -25,6 +25,7 @@ This is the navigation entry point for the central, project-agnostic engineering
 19. `docs/VULNERABILITY_RESPONSE_AND_RECOVERY.md` — advisory triage, runtime checks and restore tests.
 20. `docs/SECURITY_ADOPTION_NOTES_2026-11-04.md` — dated research and applicability ledger.
 21. `docs/GOVERNANCE_MATURITY_MODEL.md` — evidence-gated maturity levels and agent autonomy qualifications.
+22. `docs/EXTERNAL_TOOL_INTAKE_2026-12-02.md` — candidate tools, qualification gates and optional pilot order.
 
 ## Permanent operating loop
 
