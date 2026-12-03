@@ -11,9 +11,26 @@ A reusable, project-agnostic operating system for AI-assisted production enginee
 - docs/RISK_PROFILES.md — LIGHT / STANDARD / HIGH and scoped blockers.
 - docs/GOVERNANCE_VERSIONING.md — adopted source/version tracking.
 - docs/UNTRUSTED_CONTENT_POLICY.md — external content and agent boundaries.
+- docs/MCP_SERVER_SECURITY_POLICY.md and docs/AGENT_EXECUTION_AUDIT_POLICY.md — approved MCP inventory, task-scoped tools, auditable boundaries.
+- docs/CI_SUPPLY_CHAIN_SECURITY_POLICY.md — Actions events, lockfiles, OIDC, APM and provenance.
+- docs/VULNERABILITY_RESPONSE_AND_RECOVERY.md — advisory-to-runtime evidence and restore gates.
+- docs/SECURITY_ADOPTION_NOTES_2026-11-04.md — dated source review, not target adoption.
+- docs/GOVERNANCE_MATURITY_MODEL.md — evidence-based L1–L4 capability levels, temporary grants and independent validation.
 
 The live target repository establishes product facts. Owner instructions and
 project contracts define intended behavior and authority. Historical memory is context.
+
+## Reference-only scope
+
+This repository is the general master reference, not a project orchestrator.
+Maintaining it does not select, bootstrap, or change any target repository.
+Adopt it later within an explicitly identified project's authorized task, using
+that project's live source and native instructions. Do not infer adoption authority
+from a repository remembered in history or from access to a connected account.
+
+For a concise handoff to a project's conversation, use docs/QUICK_START.md and
+docs/NEW_PROJECT_ADOPTION_PROMPT.md. Source readiness, project adoption, executor
+qualification and stable release are separate decisions; none implies the others.
 
 ## Development state
 
