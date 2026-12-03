@@ -18,6 +18,7 @@ python scripts/audit-github-ruleset.py \
   --ruleset-id 123456 \
   --branch main \
   --required-context 'Validate Master Engineering System' \
+  --required-integration-id 12345 \
   --min-approvals 1
 ```
 
@@ -56,3 +57,7 @@ python -m unittest discover -s qualification -p 'test_github_ruleset_audit.py'
 
 Always compare the inspected live ruleset with current branch/PR state and CI.
 This guard is reference-only until a target project expressly adopts it.
+
+## Required check identity
+
+Supply an independently verified positive GitHub App integration ID using `--required-integration-id`. Missing identity is UNKNOWN; a mismatched identity is FAIL. Matching context names alone cannot qualify the check. Duplicate contexts and ambiguous branch exclusions must not pass. This does not prove that a check actually ran on the current commit.

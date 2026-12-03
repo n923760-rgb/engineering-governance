@@ -28,7 +28,7 @@ def valid_ruleset() -> dict:
             }},
             {"type": "required_status_checks", "parameters": {
                 "strict_required_status_checks_policy": True,
-                "required_status_checks": [{"context": "Validate Master Engineering System"}],
+                "required_status_checks": [{"context": "Validate Master Engineering System", "integration_id": 12345}],
             }},
         ],
     }
@@ -37,7 +37,8 @@ def valid_ruleset() -> dict:
 class RulesetQualification(unittest.TestCase):
     def audit(self, payload: object):
         return module.check_ruleset(payload, branch="main",
-                                    context="Validate Master Engineering System", min_approvals=1)
+                                    context="Validate Master Engineering System", min_approvals=1,
+                                    integration_id=12345)
 
     def assert_gate(self, payload: object, key: str, expected: str) -> None:
         checks = {name: state for name, state, _ in self.audit(payload)}
@@ -115,10 +116,65 @@ class RulesetQualification(unittest.TestCase):
                     d = valid_ruleset()
                     d["rules"][2]["parameters"]["required_approving_review_count"] = count
                     fixture.write_text(json.dumps(d), encoding="utf-8")
-                    p = subprocess.run([sys.executable, str(SCRIPT), "--fixture", str(fixture)],
+                    p = subprocess.run([sys.executable, str(SCRIPT), "--fixture", str(fixture), "--required-integration-id", "12345"],
                                        capture_output=True, text=True)
                     self.assertEqual(p.returncode, expected, p.stderr)
                     self.assertIn("RULESET_AUDIT=" + ("PASS" if count else "FAIL"), p.stdout)
+
+
+    def test_wrong_integration_rejected(self):
+        d = valid_ruleset()
+        d["rules"][-1]["parameters"]["required_status_checks"][0]["integration_id"] = 54321
+        self.assert_gate(d, "status_check_source", "FAIL")
+
+    def test_any_integration_rejected(self):
+        d = valid_ruleset()
+        d["rules"][-1]["parameters"]["required_status_checks"][0]["integration_id"] = -1
+        self.assert_gate(d, "status_check_source", "FAIL")
+
+    def test_missing_integration_unknown(self):
+        d = valid_ruleset()
+        del d["rules"][-1]["parameters"]["required_status_checks"][0]["integration_id"]
+        self.assert_gate(d, "status_check_source", "UNKNOWN")
+
+    def test_missing_expected_identity_unknown(self):
+        checks = module.check_ruleset(
+            valid_ruleset(),
+            branch="main",
+            context="Validate Master Engineering System",
+            min_approvals=1,
+        )
+        self.assertEqual(
+            {k: v for k, v, _ in checks}["status_check_source"],
+            "UNKNOWN",
+        )
+
+    def test_duplicate_required_context_rejected(self):
+        d = valid_ruleset()
+        checks = d["rules"][-1]["parameters"]["required_status_checks"]
+        checks.append(dict(checks[0]))
+        self.assert_gate(d, "status_check", "FAIL")
+
+    def test_malformed_context_unknown(self):
+        d = valid_ruleset()
+        d["rules"][-1]["parameters"]["required_status_checks"][0]["context"] = []
+        self.assert_gate(d, "status_check", "UNKNOWN")
+
+    def test_bracket_exclusion_unknown(self):
+        d = valid_ruleset()
+        d["conditions"]["ref_name"]["exclude"] = ["refs/heads/m[ab]in"]
+        self.assert_gate(d, "branch_scope", "UNKNOWN")
+
+
+    def test_malformed_rule_unknown(self):
+        d = valid_ruleset()
+        d["rules"].append(None)
+        self.assert_gate(d, "rules", "UNKNOWN")
+
+    def test_malformed_include_unknown(self):
+        d = valid_ruleset()
+        d["conditions"]["ref_name"]["include"].append(None)
+        self.assert_gate(d, "branch_scope", "UNKNOWN")
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 PASS, FAIL, UNKNOWN = "PASS", "FAIL", "UNKNOWN"
 
 
-def check_ruleset(data: object, *, branch: str, context: str, min_approvals: int) -> list[tuple[str, str, str]]:
+def check_ruleset(data: object, *, branch: str, context: str, min_approvals: int, integration_id: int | None = None) -> list[tuple[str, str, str]]:
     """Return checks as (key, status, explanation); never interpret missing data as PASS."""
     if not isinstance(data, dict):
         return [("payload", UNKNOWN, "expected a ruleset JSON object")]
@@ -42,12 +42,15 @@ def check_ruleset(data: object, *, branch: str, context: str, min_approvals: int
         target_ref = f"refs/heads/{branch}"
         include = refs["include"]
         exclude = refs["exclude"]
-        if target_ref in exclude or branch in exclude or "~ALL" in exclude:
+        if any(not isinstance(x, str) or not x
+               for x in include + exclude):
+            add("branch_scope", UNKNOWN, "malformed branch patterns")
+        elif target_ref in exclude or branch in exclude or "~ALL" in exclude:
             add("branch_scope", FAIL, "branch is explicitly excluded")
         elif target_ref in include or "~ALL" in include:
             # Wildcard exclusions are not safe to interpret with Python fnmatch:
             # GitHub pattern semantics can differ.
-            if any(isinstance(x, str) and ("*" in x or "?" in x or x == "~DEFAULT_BRANCH") for x in exclude):
+            if any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9._/-]+", x) for x in exclude):
                 add("branch_scope", UNKNOWN, "potential wildcard/default-branch exclusion")
             else:
                 add("branch_scope", PASS, "explicit branch inclusion without ambiguous exclusions")
@@ -58,6 +61,15 @@ def check_ruleset(data: object, *, branch: str, context: str, min_approvals: int
     if not isinstance(rules, list):
         add("rules", UNKNOWN, "rules array missing")
         return findings
+    if any(
+        not isinstance(rule, dict)
+        or not isinstance(rule.get("type"), str)
+        or not rule["type"].strip()
+        for rule in rules
+    ):
+        add("rules", UNKNOWN, "malformed rule entries")
+        return findings
+
     by_type = {}
     for rule in rules:
         if isinstance(rule, dict) and isinstance(rule.get("type"), str):
@@ -95,9 +107,49 @@ def check_ruleset(data: object, *, branch: str, context: str, min_approvals: int
             add("up_to_date", UNKNOWN, "status-check parameters unavailable")
         else:
             checks = params.get("required_status_checks")
-            names = {x.get("context") for x in checks if isinstance(x, dict)} if isinstance(checks, list) else set()
-            add("status_check", PASS if context in names else FAIL,
-                f"required context {context!r} must be present")
+            valid_checks = (
+                isinstance(checks, list)
+                and all(
+                    isinstance(x, dict)
+                    and isinstance(x.get("context"), str)
+                    and bool(x["context"].strip())
+                    for x in checks
+                )
+            )
+
+            matches = (
+                [x for x in checks if x["context"] == context]
+                if valid_checks else []
+            )
+
+            if not valid_checks:
+                add("status_check", UNKNOWN,
+                    "malformed required checks")
+                add("status_check_source", UNKNOWN,
+                    "check identity unavailable")
+            elif len(matches) != 1:
+                add("status_check", FAIL,
+                    "exactly one required context must match")
+                add("status_check_source", UNKNOWN,
+                    "unique check identity unavailable")
+            else:
+                add("status_check", PASS,
+                    "exact required context is present")
+
+                observed = matches[0].get("integration_id")
+
+                if type(integration_id) is not int or integration_id <= 0:
+                    add("status_check_source", UNKNOWN,
+                        "trusted integration ID not supplied")
+                elif observed is None:
+                    add("status_check_source", UNKNOWN,
+                        "integration identity not returned")
+                elif type(observed) is not int or observed != integration_id:
+                    add("status_check_source", FAIL,
+                        "integration identity mismatch")
+                else:
+                    add("status_check_source", PASS,
+                        "required integration identity matches")
             add("up_to_date", PASS if params.get("strict_required_status_checks_policy") is True else FAIL,
                 "required checks must be verified against up-to-date branch")
 
@@ -138,10 +190,17 @@ def main() -> int:
     parser.add_argument("--ruleset-id", type=int, help="GitHub ruleset ID (live mode)")
     parser.add_argument("--branch", default="main")
     parser.add_argument("--required-context", default="Validate Master Engineering System")
+    parser.add_argument("--required-integration-id", type=int)
     parser.add_argument("--min-approvals", type=int, default=1)
     args = parser.parse_args()
     if not args.branch or not re.fullmatch(r"[A-Za-z0-9._/-]+", args.branch) or args.min_approvals < 1 or not args.required_context:
         parser.error("invalid branch, status-check context, or min-approvals")
+    if (
+        args.required_integration_id is not None
+        and args.required_integration_id <= 0
+    ):
+        parser.error("integration ID must be positive")
+
     if args.fixture and args.ruleset_id is not None:
         parser.error("--ruleset-id only applies to live mode")
     try:
@@ -150,7 +209,8 @@ def main() -> int:
         print(f"RULESET_AUDIT=UNKNOWN: cannot obtain trusted ruleset data ({type(exc).__name__})", file=sys.stderr)
         return 2
     findings = check_ruleset(data, branch=args.branch, context=args.required_context,
-                             min_approvals=args.min_approvals)
+                             min_approvals=args.min_approvals,
+                             integration_id=args.required_integration_id)
     for key, status, message in findings:
         print(f"{key}: {status} — {message}")
     result = FAIL if any(status == FAIL for _, status, _ in findings) else (
