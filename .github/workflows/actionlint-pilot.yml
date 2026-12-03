@@ -1,0 +1,86 @@
+name: Actionlint pilot
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  lint:
+    name: Actionlint advisory pilot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Acquire and verify exact upstream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d "$RUNNER_TEMP/actionlint.XXXXXXXX")
+          archive="$work/actionlint.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
+            'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz' -o "$archive"
+          printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$archive" | sha256sum -c -
+          gh attestation verify "$archive" --repo rhysd/actionlint --source-digest 914e7df21a07ef503a81201c76d2b11c789d3fca
+          tar -xOf "$archive" actionlint > "$work/actionlint"
+          chmod 0700 "$work/actionlint"
+          printf 'ACTIONLINT_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+      - name: Qualify positive and negative workflow fixtures
+        run: |
+          set -euo pipefail
+          test -n "$ACTIONLINT_WORK"
+          cat > "$ACTIONLINT_WORK/valid.yml" <<'YAML'
+          name: Valid fixture
+          on: [push]
+          jobs:
+            test:
+              runs-on: ubuntu-latest
+              steps:
+                - run: echo ok
+          YAML
+          cat > "$ACTIONLINT_WORK/invalid.yml" <<'YAML'
+          name: Invalid fixture
+          on: [push]
+          jobs:
+            test:
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout
+          YAML
+          lint() {
+            env -i PATH=/usr/bin:/bin HOME="$ACTIONLINT_WORK" \
+              timeout 30s "$ACTIONLINT_WORK/actionlint" -shellcheck= -pyflakes= "$@"
+          }
+          env -i PATH=/usr/bin:/bin HOME="$ACTIONLINT_WORK" "$ACTIONLINT_WORK/actionlint" -version
+          lint "$ACTIONLINT_WORK/valid.yml"
+          set +e
+          lint "$ACTIONLINT_WORK/invalid.yml" > "$ACTIONLINT_WORK/negative.log" 2>&1
+          code=$?
+          set -e
+          test "$code" -eq 1
+          grep -F 'actions/checkout' "$ACTIONLINT_WORK/negative.log"
+      - name: Scan actual repository workflow files
+        run: |
+          set -euo pipefail
+          env -i PATH=/usr/bin:/bin HOME="$ACTIONLINT_WORK" \
+            timeout 30s "$ACTIONLINT_WORK/actionlint" -shellcheck= -pyflakes=
+      - name: Remove temporary executable
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ "${ACTIONLINT_WORK:-}" == "$RUNNER_TEMP"/actionlint.* ]]; then
+            rm -rf -- "$ACTIONLINT_WORK"
+          fi

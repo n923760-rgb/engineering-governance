@@ -144,5 +144,57 @@ class AgentSandboxTest(unittest.TestCase):
             self.assertIn("BLOCKED", result.stderr)
 
 
+    def test_unreviewed_service_fields(self):
+        for key, value in (
+            ("post_start", [{"command": "synthetic"}]),
+            ("entrypoint", ["synthetic"]),
+            ("unreviewed_field", True),
+        ):
+            with self.subTest(key=key):
+                data = copy.deepcopy(BASE)
+                data["services"]["hermes-executor"][key] = value
+                self.run_case(data, False)
+
+    def test_unreviewed_top_level_fields(self):
+        data = copy.deepcopy(BASE)
+        data["secrets"] = {"synthetic": {"file": "fixture"}}
+        self.run_case(data, False)
+
+    def test_unreviewed_mount_options(self):
+        data = copy.deepcopy(BASE)
+        mount = data["services"]["hermes-executor"]["volumes"][0]
+        mount["volume"] = {"subpath": "unreviewed"}
+        self.run_case(data, False)
+
+    def test_nonboolean_external_volume(self):
+        data = copy.deepcopy(BASE)
+        data["volumes"]["agent-exec-scratch"]["external"] = "true"
+        self.run_case(data, False)
+
+
+    def test_normalized_compose_defaults(self):
+        data = copy.deepcopy(BASE)
+        service = data["services"]["hermes-executor"]
+        del service["privileged"]
+        service["command"] = None
+        service["entrypoint"] = None
+        self.run_case(data, True)
+
+    def test_invalid_privileged_values(self):
+        for value in (True, None, 0, "false"):
+            with self.subTest(value=value):
+                data = copy.deepcopy(BASE)
+                data["services"]["hermes-executor"]["privileged"] = value
+                self.run_case(data, False)
+
+    def test_command_overrides_rejected(self):
+        for field in ("command", "entrypoint"):
+            for value in ([], "", ["synthetic"]):
+                with self.subTest(field=field, value=value):
+                    data = copy.deepcopy(BASE)
+                    data["services"]["hermes-executor"][field] = value
+                    self.run_case(data, False)
+
+
 if __name__ == "__main__":
     unittest.main()

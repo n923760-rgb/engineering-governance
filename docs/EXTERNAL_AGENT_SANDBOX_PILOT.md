@@ -37,3 +37,9 @@ Official upstream references (verify exact versions/digests when adopting):
 - https://github.com/NousResearch/hermes-agent
 - https://github.com/NousResearch/hermes-agent/blob/main/SECURITY.md
 - https://hermes-agent.nousresearch.com/docs/getting-started/official-domains
+
+Unreviewed Compose fields are rejected by the strict reference profile. Rendered Compose compatibility and fresh scratch-volume ownership must be verified separately before runtime activation.
+
+### Rendered Compose compatibility
+
+The input Compose YAML must explicitly disable privileged mode. Normalized JSON may omit false values. The validator accepts privileged=false or an absent privileged field, and accepts null command/entrypoint fields only. Non-null overrides remain prohibited. Actual image defaults and runtime privileges require separate verification.

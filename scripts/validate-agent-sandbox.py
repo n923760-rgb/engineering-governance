@@ -37,9 +37,26 @@ def check(config: object, service_name: str, scratch_volume: str) -> list[str]:
     problems: list[str] = []
     if not isinstance(config, dict) or not isinstance(config.get("services"), dict):
         return ["invalid Compose JSON: expected services object"]
+    if set(config) - {"name", "services", "volumes"}:
+        problems.append("unreviewed top-level Compose fields")
+
     service = config["services"].get(service_name)
     if not isinstance(service, dict):
         return [f"service {service_name!r} is absent"]
+    allowed_fields = {
+        "image", "user", "read_only", "privileged",
+        "cap_drop", "security_opt", "network_mode",
+        "mem_limit", "cpus", "pids_limit", "restart",
+        "volumes", "command", "entrypoint",
+    }
+
+    if any(service.get(key) is not None
+           for key in ("command", "entrypoint")):
+        problems.append("command and entrypoint overrides are prohibited")
+
+    if set(service) - allowed_fields:
+        problems.append("unreviewed executor service fields")
+
     if set(config["services"]) != {service_name}:
         problems.append("pilot Compose must contain exactly one executor service")
 
@@ -51,8 +68,9 @@ def check(config: object, service_name: str, scratch_volume: str) -> list[str]:
         problems.append("user must be an explicit non-root numeric UID[:GID]")
     if service.get("read_only") is not True:
         problems.append("read_only filesystem is required")
-    if service.get("privileged") is not False:
-        problems.append("privileged must be explicitly false")
+    # Compose JSON omits boolean false values.
+    if service.get("privileged", False) is not False:
+        problems.append("privileged must be false or absent")
     drops = service.get("cap_drop", [])
     if not isinstance(drops, list) or "ALL" not in [str(v).upper() for v in drops]:
         problems.append("cap_drop must contain ALL")
@@ -105,7 +123,14 @@ def check(config: object, service_name: str, scratch_volume: str) -> list[str]:
                 or mount.get("type") != "volume"
                 or mount.get("source") != scratch_volume
                 or mount.get("target") != "/workspace"
-                or mount.get("read_only") is True):
+                or mount.get("read_only", False) is not False
+                or set(mount) - {
+                    "type", "source", "target", "read_only", "volume"
+                }
+                or mount.get("volume", {}) not in (
+                    {}, {"nocopy": True}, {"nocopy": False}
+                )):
+
             problems.append("only an exact, writable named scratch volume at /workspace is allowed")
 
     declared_volumes = config.get("volumes", {})
@@ -114,7 +139,8 @@ def check(config: object, service_name: str, scratch_volume: str) -> list[str]:
     volume = declared_volumes.get(scratch_volume) if isinstance(declared_volumes, dict) else None
     if not isinstance(volume, dict):
         problems.append("scratch volume must be explicitly declared at Compose top level")
-    elif (volume.get("external") is True
+    elif (set(volume) - {"name", "driver", "external", "driver_opts"}
+          or volume.get("external", False) is not False
           or volume.get("driver") not in (None, "local")
           or volume.get("driver_opts")
           or volume.get("name") != scratch_volume):
