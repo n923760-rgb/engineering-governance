@@ -65,6 +65,16 @@ def remote_https_url(value):
         return False
     if any(not x or x.startswith("-") or x.endswith("-") for x in host.split(".")):
         return False
+    labels = host.split(".")
+    if len(host) > 253 or any(len(x) > 63 for x in labels):
+        return False
+
+    # Reject ambiguous numeric host syntax.
+    if not re.fullmatch(
+        r"[a-zA-Z][a-zA-Z0-9-]*", labels[-1]
+    ):
+        return False
+
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -143,7 +153,11 @@ def main():
     parser.add_argument("plan_json", type=Path)
     args = parser.parse_args()
     try:
-        text = args.plan_json.read_text(encoding="utf-8")
+        with args.plan_json.open("rb") as stream:
+            raw = stream.read(16385)
+        if len(raw) > 16384:
+            raise ValueError("plan exceeds 16 KiB")
+        text = raw.decode("utf-8")
         plan = json.loads(text, object_pairs_hook=no_duplicate_keys,
                           parse_constant=lambda v: (_ for _ in ()).throw(ValueError(v)))
     except (OSError, UnicodeError, ValueError) as exc:

@@ -133,5 +133,24 @@ class HybridAgentPlanTests(unittest.TestCase):
         self.run_case(self.base | {"schema_version": True}, False)
 
 
+    def test_ambiguous_numeric_hosts(self):
+        for endpoint in (
+            "https://127.1/v1",
+            "https://0x7f.0.0.1/v1",
+            "https://api.123/v1",
+        ):
+            with self.subTest(endpoint=endpoint):
+                p = copy.deepcopy(self.base)
+                p["model_api"]["base_url"] = endpoint
+                self.run_case(p, False)
+
+    def test_oversized_plan_rejected(self):
+        self.run_case(
+            " " * 16385 + json.dumps(self.base),
+            False,
+            raw=True,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -72,3 +72,5 @@ Related reference contracts:
 - docs/AGENT_EXECUTION_AUDIT_POLICY.md
 - docs/STOP_CONDITIONS.md
 - Hermes official API guide: https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server/
+
+Plan input is limited to 16 KiB. Endpoint syntax validation is not proof of safe DNS resolution, egress enforcement or provider identity.
